@@ -35,7 +35,9 @@ class Access(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/hand?mouse=1", Origin="https://evil.example"), 403)
 
     def test_no_files_outside_vendor(self):
-        self.assertEqual(self.ask("GET", "/vendor/../server.py"), 404)
+        self.assertEqual(self.ask("GET", "/vendor/../index.html"), 404)
+        self.assertEqual(self.ask("GET", "/vendor/../../kinestro/server.py"), 404)
+        self.assertEqual(self.ask("GET", "/vendor/LICENSE"), 200)
 
     def test_bad_numbers_never_reach_the_kinect(self):
         for path in ("/tilt?deg=nan", "/tilt?deg=90", "/tilt", "/led?mode=99", "/led?mode=x", "/hand?mouse=2", "/hand?speed=0"):

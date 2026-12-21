@@ -165,6 +165,7 @@ flowchart LR
   H --> C[Mouse]
 ```
 
+- The code is in `kinect/` (C programs), `kinestro/` (Python) and `web/` (the page). Tests are in `tests/`.
 - The C programs talk to the Kinect through [libfreenect](https://github.com/OpenKinect/libfreenect). Sound runs in its own process, because sharing the USB loop with video froze it.
 - Faces and hands are found by Google's [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/guide) models, running locally.
 - Hand tracking runs outside the browser, so it keeps working while the page is hidden. The cursor glides at 120 steps per second between the camera's 30 pictures.

@@ -7,7 +7,7 @@ working while the Kinect tab is hidden behind the app being controlled.
 import json, math, os, sys, threading, time, urllib.request
 from collections import deque
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PINCH_ON, PINCH_OFF = 0.22, 0.38  # thumb-index distance / palm size
 PINCH_FRAMES = 2       # consecutive frames that confirm a pinch
 TRACK_POINT = 5        # index knuckle: unlike the fingertip, it stays put while pinching
@@ -379,7 +379,7 @@ def main():
     for job in (watch_real_mouse, steer, commands):
         threading.Thread(target=job, daemon=True).start()
     marker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=BaseOptions(model_asset_path=os.path.join(HERE, "vendor", "hand_landmarker.task")),
+        base_options=BaseOptions(model_asset_path=os.path.join(ROOT, "web", "vendor", "hand_landmarker.task")),
         running_mode=vision.RunningMode.VIDEO, num_hands=1,
         min_hand_presence_confidence=0.35, min_tracking_confidence=0.35))
     url, seq, ts, start = f"http://127.0.0.1:{sys.argv[1]}/rgb?after=", 0, 0, time.monotonic()

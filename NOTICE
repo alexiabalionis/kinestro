@@ -4,8 +4,8 @@ Copyright 2026 alexiabalionis
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Third-party files in this repository
-  vendor/vision_bundle.mjs, vendor/wasm/*
-    @mediapipe/tasks-vision 1.4.0, The MediaPipe Authors, Apache License 2.0 (vendor/LICENSE)
+  web/vendor/vision_bundle.mjs, web/vendor/wasm/*
+    @mediapipe/tasks-vision 1.4.0, The MediaPipe Authors, Apache License 2.0 (web/vendor/LICENSE)
     https://www.npmjs.com/package/@mediapipe/tasks-vision
 
 Downloaded by "make setup", not included here

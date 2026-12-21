@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Local web UI for the Kinect v1. Runs ./bridge and serves http://127.0.0.1:8765 (stdlib only)."""
+"""Local web UI for the Kinect v1. Runs build/bridge and serves http://127.0.0.1:8765 (stdlib only)."""
 import os, struct, subprocess, sys, threading, time
 from collections import deque
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+WEB = os.path.join(ROOT, "web")
+BUILD = os.path.join(ROOT, "build")   # made by "make"
 PORT = int(os.environ.get("PORT", 8765))
 
 latest = {"V": b"", "D": b"", "T": b"{}", "A": b"{}", "H": b"{}"}
@@ -76,12 +79,12 @@ def mic_reader(proc, seen):
 
 
 def mic_supervisor():
-    """Keep ./mic alive. The audio stream often comes up dead (or dies) while video runs; a restart fixes it."""
+    """Keep build/mic alive. The audio stream often comes up dead (or dies) while video runs; a restart fixes it."""
     global mic
     with cond:  # video start-up disturbs audio, so let both streams settle first
         cond.wait_for(lambda: seq["V"] > 60 and seq["D"] > 60)
     while not stopping.is_set():
-        mic = start(os.path.join(HERE, "mic"))
+        mic = start(os.path.join(BUILD, "mic"))
         seen = [time.monotonic() + 2]  # 2 s extra to open the device
         threading.Thread(target=mic_reader, args=(mic, seen), daemon=True).start()
         while mic.poll() is None and time.monotonic() - seen[0] < 3:
@@ -91,12 +94,12 @@ def mic_supervisor():
             latest["A"] = b"{}"
         else:
             latest["A"] = b'{"error":"Microphone firmware missing, see the README"}'
-        print("no microphone data, restarting ./mic", file=sys.stderr)
+        print("no microphone data, restarting build/mic", file=sys.stderr)
         stop(mic, 4)
         stopping.wait(3)
 
 
-HAND_PYTHON = os.path.join(HERE, "venv/bin/python")   # made by "make setup"
+HAND_PYTHON = os.path.join(ROOT, "venv/bin/python")   # made by "make setup"
 
 
 def set_hand(body):
@@ -108,7 +111,7 @@ def set_hand(body):
 
 def hand_supervisor():
     global hand
-    if not (os.path.exists(HAND_PYTHON) and os.path.exists(os.path.join(HERE, "vendor/hand_landmarker.task"))):
+    if not (os.path.exists(HAND_PYTHON) and os.path.exists(os.path.join(WEB, "vendor/hand_landmarker.task"))):
         return set_hand(b'{"error":"Not installed yet. Run \\"make setup\\", then restart."}')
     with cond:
         cond.wait_for(lambda: seq["V"] > 0)
@@ -173,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         if u.path == "/":
-            with open(os.path.join(HERE, "index.html"), "rb") as f:
+            with open(os.path.join(WEB, "index.html"), "rb") as f:
                 self._send(f.read(), "text/html; charset=utf-8")
         elif u.path in ("/rgb", "/depth", "/hand"):
             t = {"/rgb": "V", "/depth": "D", "/hand": "H"}[u.path]
@@ -188,8 +191,8 @@ class Handler(BaseHTTPRequestHandler):
         elif u.path == "/state":
             self._send(latest["T"], "application/json")
         elif u.path.startswith("/vendor/"):
-            base = os.path.join(HERE, "vendor")
-            f = os.path.realpath(os.path.join(HERE, u.path.lstrip("/")))
+            base = os.path.join(WEB, "vendor")
+            f = os.path.realpath(os.path.join(WEB, u.path.lstrip("/")))
             if not f.startswith(base + os.sep) or not os.path.isfile(f):
                 return self._send(b"not found", "text/plain", 404)
             ctype = {".mjs": "text/javascript", ".js": "text/javascript", ".wasm": "application/wasm"}.get(
@@ -230,7 +233,7 @@ def main():
     except OSError as e:
         sys.exit(f"Could not open port {PORT} ({e.strerror}). Is kinestro already running? "
                  f"If not, choose another port: PORT={PORT + 1} make run")
-    bridge = start(os.path.join(HERE, "bridge"))
+    bridge = start(os.path.join(BUILD, "bridge"))
     threading.Thread(target=reader, daemon=True).start()
     threading.Thread(target=mic_supervisor, daemon=True).start()
     threading.Thread(target=hand_supervisor, daemon=True).start()

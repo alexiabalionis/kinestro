@@ -1,5 +1,4 @@
-bridge
-mic
+build/
 venv/
 __pycache__/
 *.task

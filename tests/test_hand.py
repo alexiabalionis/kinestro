@@ -1,4 +1,4 @@
-"""Run: python3 test_hand.py   (no Kinect, no real mouse events)"""
+"""Run: make test   (no Kinect, no real mouse events)"""
 import unittest
 from hand import FINGERS, Controller
 
