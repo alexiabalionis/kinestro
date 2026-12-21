@@ -16,7 +16,7 @@ run: all
 # Python packages for hand tracking (in ./venv) and Google's face and hand models
 setup: all vendor/face_landmarker.task vendor/hand_landmarker.task
 	$(PYTHON) -m venv venv
-	venv/bin/pip install -q -r requirements.txt
+	venv/bin/python -m pip install -q -r requirements.txt
 
 vendor/face_landmarker.task:
 	curl -fL --progress-bar -o $@.part $(MODELS)/face_landmarker/face_landmarker/float16/1/face_landmarker.task

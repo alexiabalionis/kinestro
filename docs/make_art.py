@@ -43,8 +43,8 @@ def arrow(x0, y0, x1, y1, head=11):
 
 
 FONT = 'font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif"'
-svg("banner.svg", 1280, 420, "kinect-ui: wave at your Mac",
-    f'<text x="80" y="200" {FONT} font-size="104" font-weight="700" letter-spacing="-3" fill="#f4f4f2">kinect-ui</text>'
+svg("banner.svg", 1280, 420, "kinestro: wave at your Mac",
+    f'<text x="80" y="200" {FONT} font-size="104" font-weight="700" letter-spacing="-3" fill="#f4f4f2">kinestro</text>'
     f'<text x="84" y="262" {FONT} font-size="33" fill="#b9bec8">Move your Mac\'s windows with your bare hands,</text>'
     f'<text x="84" y="306" {FONT} font-size="33" fill="#b9bec8">using an old Xbox 360 Kinect.</text>'
     + hand(OPEN, 860, 38, 340, 34))

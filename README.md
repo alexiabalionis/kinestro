@@ -1,7 +1,7 @@
-<p align="center"><img src="docs/banner.svg" alt="kinect-ui: move your Mac's windows with your bare hands, using an old Xbox 360 Kinect" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="kinestro: move your Mac's windows with your bare hands, using an old Xbox 360 Kinect" width="100%"></p>
 
 <p align="center">
-  <a href="https://github.com/alexiabalionis/kinect-ui/actions/workflows/test.yml"><img src="https://github.com/alexiabalionis/kinect-ui/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/alexiabalionis/kinestro/actions/workflows/test.yml"><img src="https://github.com/alexiabalionis/kinestro/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-7cc4a0" alt="macOS, Apple Silicon">
   <img src="https://img.shields.io/badge/Kinect-Xbox%20360-7cc4a0" alt="Xbox 360 Kinect">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-7cc4a0" alt="Apache 2.0 license"></a>
@@ -55,11 +55,11 @@ You'll paste a few lines into **Terminal**, an app that is already on your Mac. 
 brew install libfreenect python git
 ```
 
-**3. Download kinect-ui and prepare it:**
+**3. Download kinestro and prepare it:**
 
 ```sh
-git clone https://github.com/alexiabalionis/kinect-ui.git
-cd kinect-ui
+git clone https://github.com/alexiabalionis/kinestro.git
+cd kinestro
 make setup
 ```
 
@@ -71,12 +71,12 @@ make run
 
 **5. Open <http://127.0.0.1:8765> in Chrome.** You should see yourself. 🎉
 
-To stop, go back to Terminal and press <kbd>Control</kbd> <kbd>C</kbd>. Next time, you only need `cd kinect-ui` and `make run`.
+To stop, go back to Terminal and press <kbd>Control</kbd> <kbd>C</kbd>. Next time, you only need `cd kinestro` and `make run`.
 
 ### Turn on hand control
 
 1. On your Mac, open **System Settings > Privacy & Security > Accessibility** and switch on **Terminal**.
-2. Stop and start kinect-ui again.
+2. Stop and start kinestro again.
 3. On the page, tick **Control mouse** or press <kbd>M</kbd>, and raise your hand.
 
 > [!NOTE]
@@ -93,7 +93,7 @@ python3 "$(brew --prefix libfreenect)/share/fwfetcher.py"
 mkdir -p ~/.libfreenect && mv audios.bin ~/.libfreenect/
 ```
 
-Then stop and start kinect-ui. If the sound line points the wrong way, tick **Swap left/right**.
+Then stop and start kinestro. If the sound line points the wrong way, tick **Swap left/right**.
 
 </details>
 
@@ -141,14 +141,14 @@ You're too close. The Kinect can't measure anything nearer than about half a met
 <summary><b>The microphones take a while</b></summary>
 <br>
 
-They often need a couple of tries. kinect-ui keeps trying by itself; give it half a minute.
+They often need a couple of tries. kinestro keeps trying by itself; give it half a minute.
 </details>
 
 ## 🔒 Privacy
 
 - Video and sound **stay on your Mac** and are never saved.
 - The internet is only used to install, and to get the optional microphone file.
-- Other computers and websites can't open the page. Programs already running on your Mac can, while kinect-ui is on.
+- Other computers and websites can't open the page. Programs already running on your Mac can, while kinestro is on.
 
 ## 🤓 For the curious
 
@@ -172,7 +172,7 @@ flowchart LR
 - `make test` runs the tests. They need neither a Kinect nor a Mac.
 </details>
 
-Tried it on another Mac or Kinect? [Tell us how it went](https://github.com/alexiabalionis/kinect-ui/issues). So far it has only been tested on one of each.
+Tried it on another Mac or Kinect? [Tell us how it went](https://github.com/alexiabalionis/kinestro/issues). So far it has only been tested on one of each.
 
 ## 🇧🇷 Em português
 
@@ -187,4 +187,4 @@ Para instalar, siga os passos de [Set it up](#-set-it-up): os comandos são os m
 
 ## License
 
-Free to use and change under [Apache 2.0](LICENSE). Credits for other people's work are in [NOTICE](NOTICE).
+Free to use and change under [Apache 2.0](LICENSE). Credits for other people's work are in [NOTICE](NOTICE). This is a fan project, not affiliated with Microsoft.

@@ -214,7 +214,7 @@ def main():
     threading.Thread(target=mic_supervisor, daemon=True).start()
     threading.Thread(target=hand_supervisor, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"Kinect UI on http://127.0.0.1:{PORT}")
+    print(f"kinestro on http://127.0.0.1:{PORT}")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
