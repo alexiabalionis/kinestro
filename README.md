@@ -55,7 +55,7 @@ Video, audio and tracking stay on your Mac. The page and the models are local; o
 
 ## Known problems
 
-- After stopping, wait about 7 seconds before starting again, or the Kinect may not answer.
+- Started again right after stopping, the Kinect may not answer at first. The program retries for about 10 seconds; if that fails, run it again.
 - Only one program can use the Kinect at a time.
 - Depth doesn't work closer than about 0.5 m.
 - The microphones often need a restart or two at launch. The server does that by itself.

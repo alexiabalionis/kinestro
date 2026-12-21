@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <pthread.h>
 #include <sys/time.h>
+#include <unistd.h>
 #include <math.h>
 #include <libfreenect/libfreenect.h>
 
@@ -49,7 +50,13 @@ int main(void) {
     if (freenect_init(&ctx, NULL) < 0) { fprintf(stderr, "init failed\n"); return 1; }
     freenect_set_log_level(ctx, FREENECT_LOG_ERROR);
     freenect_select_subdevices(ctx, FREENECT_DEVICE_MOTOR | FREENECT_DEVICE_CAMERA);
-    if (freenect_open_device(ctx, &dev, 0) < 0) { fprintf(stderr, "no kinect found (or busy)\n"); return 1; }
+    // Right after another run the camera often answers the first commands out of step; trying again fixes it.
+    int tries = 0;
+    while (freenect_open_device(ctx, &dev, 0) < 0) {
+        if (++tries == 5) { fprintf(stderr, "no kinect found (or busy)\n"); return 1; }
+        fprintf(stderr, "could not open the Kinect, trying again\n");
+        sleep(2);
+    }
 
     freenect_set_video_mode(dev, freenect_find_video_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_VIDEO_RGB));
     freenect_set_depth_mode(dev, freenect_find_depth_mode(FREENECT_RESOLUTION_MEDIUM, FREENECT_DEPTH_MM));

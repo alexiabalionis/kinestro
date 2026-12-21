@@ -20,7 +20,7 @@ def reader():
         hdr = out.read(5)
         if len(hdr) < 5:
             print("The Kinect connection closed. Check its USB cable and power adapter, and that no other program is using it.\n"
-                  "If you just stopped another run, wait about 7 seconds and try again.", file=sys.stderr)
+                  "If you just stopped another run, try again.", file=sys.stderr)
             os._exit(1)
         t, n = chr(hdr[0]), struct.unpack("<I", hdr[1:])[0]
         payload = out.read(n)
