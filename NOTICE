@@ -1,0 +1,18 @@
+kinect-ui
+Copyright 2026 alexiabalionis
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party files in this repository
+  vendor/vision_bundle.mjs, vendor/wasm/*
+    @mediapipe/tasks-vision 1.4.0, The MediaPipe Authors, Apache License 2.0 (vendor/LICENSE)
+    https://www.npmjs.com/package/@mediapipe/tasks-vision
+
+Downloaded by "make setup", not included here
+  Face Landmarker and Hand Landmarker models, Google
+    https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+    https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
+
+Installed separately
+  libfreenect, OpenKinect project, Apache License 2.0 or GPL 2.0
+  Kinect microphone firmware, Microsoft (proprietary, never redistribute it with this project)

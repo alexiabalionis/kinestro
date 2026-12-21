@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kinect</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#111214; --panel:#1b1d21; --control:#26292f; --control-hover:#30343b; --line:#2d3037; --line-strong:#454a54;
+    --text:#e8e9eb; --dim:#9aa0aa; --accent:#7cc4a0; --on-accent:#0f1f17; --warn:#f0a58f;
+    --gap:16px; --pad:20px;
+    /* Views are as large as the window allows while the controls stay on screen. */
+    --view: max(300px, min((100vw - 2 * var(--pad) - var(--gap)) / 2, (100dvh - 334px) * 4 / 3));
+  }
+  * { box-sizing:border-box; }
+  ::selection { background:var(--accent); color:var(--on-accent); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  body { margin:0; min-height:100dvh; background:var(--bg); color:var(--text); font:14px/1.4 -apple-system, system-ui, sans-serif; font-variant-numeric:tabular-nums; }
+  h1, h2, p { margin:0; }
+  h1 { font-size:16px; font-weight:600; }
+  h2 { font-size:14px; font-weight:600; }
+  button, select { height:32px; background:var(--control); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:0 12px; font:inherit; cursor:pointer; transition:background-color .15s, border-color .15s; }
+  button:hover, select:hover { background:var(--control-hover); border-color:var(--line-strong); }
+  button:active { background:var(--line); }
+  input[type=range], input[type=checkbox] { accent-color:var(--accent); cursor:pointer; }
+  label { cursor:pointer; }
+  .dim { color:var(--dim); }
+
+  header { display:flex; align-items:center; gap:10px 20px; flex-wrap:wrap; min-height:56px; padding:10px var(--pad); }
+  #fps { color:var(--dim); font-size:13px; }
+  #fps::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--dim); }
+  #fps[data-s=live]::before { background:var(--accent); }
+  #fps[data-s=error] { color:var(--warn); }
+  #fps[data-s=error]::before { background:var(--warn); }
+  .led { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); }
+  .views { display:flex; padding:2px; background:var(--panel); border-radius:8px; }
+  .views button { height:28px; border-color:transparent; background:transparent; color:var(--dim); }
+  .views button:hover { color:var(--text); }
+  .views button[aria-pressed=true] { background:var(--control-hover); color:var(--text); }
+
+  main { display:grid; justify-content:center; gap:var(--gap); padding:0 var(--pad) var(--pad); }
+  .stage { display:grid; grid-template-columns:repeat(2, var(--view)); gap:var(--gap); }
+  figure { margin:0; min-width:0; }
+  .frame { position:relative; aspect-ratio:4/3; overflow:hidden; border-radius:8px; background:#000; }
+  .frame canvas { position:absolute; inset:0; width:100%; height:100%; transition:opacity .2s; }
+  .offline .frame canvas { opacity:.3; }
+  #depth { cursor:crosshair; touch-action:none; }
+  #overlay, #handov { pointer-events:none; }
+  #voice { position:absolute; inset:0 auto 0 0; width:2px; background:var(--accent); opacity:0; transition:left .15s ease-out, opacity .3s; pointer-events:none; }
+  #tip { position:absolute; padding:3px 8px; border-radius:6px; background:rgba(17,18,20,.9); font-size:13px; white-space:nowrap; pointer-events:none; transform:translate(-50%, calc(-100% - 12px)); }
+  #tip.below { transform:translate(-50%, 18px); }
+  figcaption { display:flex; align-items:center; gap:12px; height:40px; font-size:13px; }
+  figcaption > .dim { margin-left:auto; }
+
+  /* Depth legend doubles as the range control */
+  .range { position:relative; flex:1; height:24px; }
+  #legend { position:absolute; inset:7px 0; width:100%; height:10px; border-radius:5px; }
+  .range input { position:absolute; inset:0; width:100%; height:100%; margin:0; background:none; appearance:none; -webkit-appearance:none; pointer-events:none; }
+  .range input:focus-visible { outline:none; }
+  .range input::-webkit-slider-thumb { -webkit-appearance:none; pointer-events:auto; width:12px; height:22px; border-radius:4px; background:var(--text); border:2px solid var(--bg); }
+  .range input::-moz-range-thumb { pointer-events:auto; width:8px; height:18px; border-radius:4px; background:var(--text); border:2px solid var(--bg); }
+  .range input:focus-visible::-webkit-slider-thumb { outline:2px solid var(--accent); }
+  .range input:focus-visible::-moz-range-thumb { outline:2px solid var(--accent); }
+  .val { min-width:46px; }
+
+  .deck { display:grid; grid-template-columns:repeat(4, 1fr); background:var(--panel); border-radius:8px; }
+  .deck section { min-width:0; padding:14px 18px; display:flex; flex-direction:column; gap:8px; }
+  .deck section + section { border-left:1px solid var(--line); }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:22px; font-size:13px; }
+  .chk { display:flex; align-items:center; gap:7px; }
+  .chk input { margin:0; width:15px; height:15px; }
+  .tilt { display:flex; gap:16px; align-items:center; }
+  .tilt input { writing-mode:vertical-lr; direction:rtl; width:22px; height:112px; margin:0; flex:none; }
+  .angle { font-size:30px; line-height:1.1; font-weight:600; }
+  .read { flex:1; min-width:0; }
+  .read p { font-size:13px; }
+  .btns { display:grid; gap:6px; width:92px; flex:none; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 16px; margin:0; font-size:13px; }
+  dt { color:var(--dim); }
+  dd { margin:0; text-align:right; }
+  .hint { flex:1; font-size:13px; }
+  .hint.warn { color:var(--warn); }
+  .sens { display:flex; align-items:center; gap:12px; font-size:13px; }
+  .sens input { flex:1; min-width:0; margin:0; }
+  .sens span:last-child { min-width:16px; text-align:right; }
+  .sound { display:grid; grid-template-columns:110px 1fr; gap:14px; align-items:center; }
+  .dir { display:block; width:100%; height:auto; }
+  .dir .needle { transition:transform .15s ease-out, opacity .3s; transform-origin:100px 100px; }
+  .meters { display:grid; grid-template-columns:auto 1fr 46px; gap:7px 10px; align-items:center; font-size:13px; color:var(--dim); }
+  .meters span:nth-child(3n) { text-align:right; }
+  .bar { height:6px; background:var(--control); border-radius:3px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--accent); transform:scaleX(0); transform-origin:left; transition:transform .08s linear; }
+  .note { display:flex; justify-content:space-between; gap:12px; font-size:13px; }
+
+  @media (min-width:901px) and (max-width:1320px) {
+    [data-view=both] .deck { grid-template-columns:1fr 1fr; }
+    [data-view=both] .deck section:nth-child(3) { border-left:0; }
+    [data-view=both] .deck section:nth-child(n+3) { border-top:1px solid var(--line); }
+  }
+
+  /* One view: make it big and move the controls beside it */
+  [data-view=color] #figDepth, [data-view=depth] #figColor { display:none; }
+  @media (min-width:901px) {
+    body:not([data-view=both]) { --view:max(300px, min(100vw - 2 * var(--pad) - var(--gap) - 330px, (100dvh - 116px) * 4 / 3)); }
+    body:not([data-view=both]) main { grid-template-columns:var(--view) 330px; align-items:start; }
+    body:not([data-view=both]) .stage { grid-template-columns:1fr; }
+    body:not([data-view=both]) .deck { grid-template-columns:1fr; }
+    body:not([data-view=both]) .deck section + section { border-left:0; border-top:1px solid var(--line); }
+  }
+  @media (max-width:900px) {
+    main { grid-template-columns:minmax(0, 1fr); justify-content:stretch; }
+    .stage, .deck { grid-template-columns:minmax(0, 1fr); }
+    .deck section + section { border-left:0; border-top:1px solid var(--line); }
+  }
+  @media (max-width:480px) { :root { --pad:12px; } .led { margin-left:0; } }
+  @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+</style>
+</head>
+<body data-view="both">
+<header>
+  <h1>Kinect</h1>
+  <div class="views" role="group" aria-label="View">
+    <button data-v="both">Both</button><button data-v="color">Color</button><button data-v="depth">Depth</button>
+  </div>
+  <span id="fps" role="status">Connecting…</span>
+  <label class="led">LED
+    <select id="led">
+      <option value="1" selected>Green</option>
+      <option value="2">Red</option>
+      <option value="3">Yellow</option>
+      <option value="4">Blink green</option>
+      <option value="6">Blink red/yellow</option>
+      <option value="0">Off</option>
+    </select>
+  </label>
+</header>
+<main>
+  <div class="stage">
+    <figure id="figColor">
+      <div class="frame">
+        <canvas id="rgb" width="640" height="480"></canvas>
+        <canvas id="overlay" width="1280" height="960"></canvas>
+        <canvas id="handov" width="1280" height="960"></canvas>
+        <div id="voice"></div>
+      </div>
+      <figcaption><span>Color</span><label class="chk dim" title="Face outline and distance, and dashed boxes for where each screen sits for hand control. Tracking works the same without them."><input type="checkbox" id="areas"> Show face and screen areas</label></figcaption>
+    </figure>
+    <figure id="figDepth">
+      <div class="frame">
+        <canvas id="depth" width="640" height="480"></canvas>
+        <div id="tip" hidden></div>
+      </div>
+      <figcaption>
+        <span>Depth</span>
+        <span class="val dim" id="nearv"></span>
+        <div class="range">
+          <canvas id="legend" width="380" height="1"></canvas>
+          <input type="range" id="near" min="400" max="8000" step="50" value="500" aria-label="Nearest distance shown">
+          <input type="range" id="far" min="400" max="8000" step="50" value="4000" aria-label="Farthest distance shown">
+        </div>
+        <span class="val" id="farv"></span>
+        <span class="dim">black: no reading</span>
+      </figcaption>
+    </figure>
+  </div>
+  <div class="deck">
+    <section>
+      <div class="head"><h2>Tilt</h2><label class="chk"><input type="checkbox" id="follow"> Follow me</label></div>
+      <div class="tilt">
+        <input type="range" id="tilt" min="-27" max="27" step="1" value="0" aria-label="Tilt target in degrees">
+        <div class="read">
+          <div class="angle" id="angle">–</div>
+          <p class="dim"><span id="status"></span>, target <span id="target">0°</span></p>
+          <p class="dim" id="followst"></p>
+          <p class="dim" title="Accelerometer x / y / z"><span id="accel">–</span> m/s²</p>
+        </div>
+        <div class="btns">
+          <button data-step="5" title="Arrow up tilts 2°">Up 5°</button>
+          <button data-set="0" title="Shortcut: 0">Level</button>
+          <button data-step="-5" title="Arrow down tilts 2°">Down 5°</button>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="head"><h2>Face</h2><span class="dim" id="facest">Loading model…</span></div>
+      <dl>
+        <dt>Distance</dt><dd id="fdist">–</dd>
+        <dt>Looking</dt><dd id="pose">–</dd>
+        <dt>Head roll</dt><dd id="roll">–</dd>
+        <dt>Expression</dt><dd id="expr">–</dd>
+      </dl>
+      <label class="sens" title="Higher finds faces that are farther, darker or turned away, and makes Follow me react sooner to smaller moves. It can also mistake objects for faces.">
+        <span class="dim">Sensitivity</span><input type="range" id="sens" min="1" max="10" step="1" value="7"><span id="sensv"></span>
+      </label>
+    </section>
+    <section>
+      <div class="head"><h2>Hand</h2><label class="chk"><input type="checkbox" id="mouse"> Control mouse</label></div>
+      <dl>
+        <dt>Gesture</dt><dd id="gesture">–</dd>
+        <dt>Distance</dt><dd id="hdist">–</dd>
+      </dl>
+      <p class="dim hint" id="handst">Starting hand tracker…</p>
+      <label class="sens" title="Higher covers the whole screen with a smaller hand movement.">
+        <span class="dim">Speed</span><input type="range" id="speed" min="1" max="10" step="1" value="5"><span id="speedv">5</span>
+      </label>
+    </section>
+    <section>
+      <div class="head"><h2>Sound</h2><label class="chk"><input type="checkbox" id="flip"> Swap left/right</label></div>
+      <div class="sound">
+        <svg class="dir" viewBox="0 0 200 108" role="img" aria-label="Direction of the last sound; the shaded wedge is what the camera sees">
+          <path d="M100 100 L57 21 A90 90 0 0 1 143 21 Z" fill="#26292f"/>
+          <path d="M10 100 A90 90 0 0 1 190 100" fill="none" stroke="#454a54" stroke-width="2"/>
+          <g class="needle" id="needle" opacity="0.2">
+            <line x1="100" y1="100" x2="100" y2="16" stroke="#7cc4a0" stroke-width="4" stroke-linecap="round"/>
+          </g>
+          <circle cx="100" cy="100" r="5" fill="#9aa0aa"/>
+        </svg>
+        <div class="meters" id="meters"></div>
+      </div>
+      <div class="note"><span id="dirtxt">Waiting for microphones…</span><span class="dim" id="conf"></span></div>
+    </section>
+  </div>
+</main>
+<script>
+const W = 640, H = 480;
+const $ = id => document.getElementById(id);
+const rgbCtx = $('rgb').getContext('2d'), depCtx = $('depth').getContext('2d');
+const rgbImg = rgbCtx.createImageData(W, H), depImg = depCtx.createImageData(W, H);
+let lastDepth = null, frames = {rgb: 0, depth: 0};
+
+// Google's Turbo colormap (polynomial fit), reversed: near = warm, far = cool
+function cmap(t) {
+  const x = 1 - t, p = c => Math.max(0, Math.min(255, 255 * c.reduceRight((a, k) => a * x + k, 0)));
+  return [p([0.1357, 4.6154, -42.6603, 132.1311, -152.9424, 59.2864]),
+          p([0.0914, 2.1942, 4.8430, -14.1850, 4.2773, 2.8296]),
+          p([0.1067, 12.6419, -60.5820, 110.3628, -89.9031, 27.3482])];
+}
+const LUT = Array.from({length: 256}, (_, i) => cmap(i / 255));
+
+// View switch
+function setView(v) {
+  document.body.dataset.view = localStorage.kinectView = v;
+  document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+}
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setView(b.dataset.v));
+setView(['both', 'color', 'depth'].includes(localStorage.kinectView) ? localStorage.kinectView : 'both');
+
+let online = true;
+async function loop(kind, draw) {
+  let seq = 0;
+  for (;;) {
+    try {
+      const r = await fetch(`/${kind}?after=${seq}`);
+      const prev = seq;
+      seq = +r.headers.get('X-Seq');
+      const buf = await r.arrayBuffer();
+      online = true;
+      if (buf.byteLength) { draw(buf); if (seq !== prev) frames[kind]++; }
+    } catch (e) {
+      online = false;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+}
+
+function drawRgb(buf) {
+  const s = new Uint8Array(buf), d = rgbImg.data;
+  for (let i = 0, j = 0; i < W * H; i++, j += 3) {
+    d[i*4] = s[j]; d[i*4+1] = s[j+1]; d[i*4+2] = s[j+2]; d[i*4+3] = 255;
+  }
+  rgbCtx.putImageData(rgbImg, 0, 0);
+  if (typeof detectFaces === 'function') detectFaces();
+}
+
+var drawDepth = function (buf) {
+  const s = new Uint16Array(buf), d = depImg.data;
+  lastDepth = s;
+  const near = +$('near').value, far = +$('far').value, span = Math.max(1, far - near);
+  for (let i = 0; i < W * H; i++) {
+    const v = s[i], o = i * 4;
+    if (!v) { d[o] = d[o+1] = d[o+2] = 0; }
+    else {
+      const t = Math.min(1, Math.max(0, (v - near) / span));
+      const c = LUT[(t * 255) | 0];
+      d[o] = c[0]; d[o+1] = c[1]; d[o+2] = c[2];
+    }
+    d[o+3] = 255;
+  }
+  depCtx.putImageData(depImg, 0, 0);
+}
+
+// Distance under the pointer; refreshed with every frame while the pointer rests
+let hover = null;
+$('depth').addEventListener('pointermove', e => {
+  const b = e.target.getBoundingClientRect();
+  hover = { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height };
+  showHover();
+});
+$('depth').addEventListener('pointerleave', () => { hover = null; $('tip').hidden = true; });
+function showHover() {
+  if (!hover || !lastDepth) return;
+  const x = Math.min(W - 1, Math.max(0, hover.x * W | 0)), y = Math.min(H - 1, Math.max(0, hover.y * H | 0));
+  const v = lastDepth[y * W + x], tip = $('tip');
+  tip.textContent = v ? `${(v / 1000).toFixed(2)} m` : 'No reading';
+  tip.style.left = Math.min(92, Math.max(8, hover.x * 100)) + '%'; tip.style.top = hover.y * 100 + '%';
+  tip.classList.toggle('below', hover.y < 0.12);
+  tip.hidden = false;
+}
+
+// Tilt controls
+let target = 0;
+function setTilt(deg) {
+  target = Math.max(-27, Math.min(27, Math.round(deg)));
+  $('tilt').value = target; $('target').textContent = target + '°';
+  fetch(`/tilt?deg=${target}`, {method: 'POST'}).catch(() => {});
+}
+// Moving the tilt by hand turns Follow me off; otherwise it would undo the move.
+function manualTilt(deg) {
+  if ($('follow').checked) { $('follow').checked = false; $('follow').onchange({target: $('follow')}); }
+  setTilt(deg);
+}
+$('tilt').addEventListener('change', e => manualTilt(+e.target.value));
+$('tilt').addEventListener('input', e => $('target').textContent = e.target.value + '°');
+document.querySelectorAll('[data-step]').forEach(b => b.onclick = () => manualTilt(target + +b.dataset.step));
+document.querySelector('[data-set]').onclick = () => manualTilt(0);
+document.addEventListener('keydown', e => {
+  if (e.target.type === 'range' || e.target.tagName === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowUp') { manualTilt(target + 2); e.preventDefault(); }
+  if (e.key === 'ArrowDown') { manualTilt(target - 2); e.preventDefault(); }
+  if (e.key === '0') manualTilt(0);
+  if (e.key === 'm' || e.key === 'M') $('mouse').click();
+});
+$('led').onchange = e => fetch(`/led?mode=${e.target.value}`, {method: 'POST'});
+
+const legend = $('legend').getContext('2d');
+function syncRange() {
+  const n = +$('near').value, f = +$('far').value;
+  $('nearv').textContent = (n / 1000).toFixed(2) + ' m'; $('farv').textContent = (f / 1000).toFixed(2) + ' m';
+  const w = legend.canvas.width;
+  for (let x = 0; x < w; x++) {
+    const mm = 400 + x / (w - 1) * 7600, c = LUT[Math.max(0, Math.min(1, (mm - n) / (f - n))) * 255 | 0];
+    legend.fillStyle = mm < n || mm > f ? '#30343b' : `rgb(${c})`;
+    legend.fillRect(x, 0, 1, 1);
+  }
+}
+$('near').oninput = () => { $('near').value = Math.min(+$('near').value, +$('far').value - 200); syncRange(); };
+$('far').oninput = () => { $('far').value = Math.max(+$('far').value, +$('near').value + 200); syncRange(); };
+syncRange();
+
+// State polling
+const STATUS = {0: 'Stopped', 1: 'At limit', 4: 'Moving'};
+let firstState = true, curAngle = 0, curStatus = 0, lastStill = 0;
+setInterval(async () => {
+  try {
+    const s = await (await fetch('/state')).json();
+    if (s.angle === undefined) return;
+    if (s.angle <= -60) s.angle = curAngle;   // -64 = libfreenect's 'no valid reading' (often while moving)
+    $('angle').textContent = s.angle.toFixed(1) + '°';
+    $('status').textContent = STATUS[s.status] ?? `status ${s.status}`;
+    curAngle = s.angle; if (s.status !== 4 && curStatus === 4) lastStill = performance.now(); curStatus = s.status;
+    $('accel').textContent = s.accel.map(v => v.toFixed(1)).join(' / ');
+    if (firstState) { firstState = false; target = Math.round(s.angle); $('tilt').value = target; $('target').textContent = target + '°'; }
+  } catch {}
+}, 400);
+
+setInterval(() => {
+  const s = !online ? 'error' : frames.rgb && frames.depth ? 'live' : 'wait';
+  $('fps').dataset.s = s;
+  $('fps').textContent = s === 'error' ? 'Server not reachable. Start it with “make run”; this page reconnects by itself.'
+    : s === 'live' ? `Color ${frames.rgb} fps, depth ${frames.depth} fps`
+    : `Waiting for ${frames.rgb ? 'depth' : frames.depth ? 'color' : 'video'}…`;
+  document.body.classList.toggle('offline', !online);
+  frames.rgb = frames.depth = 0;
+}, 1000);
+
+
+// Microphones: levels + voice direction
+const meters = $('meters');
+for (let i = 1; i <= 4; i++) meters.insertAdjacentHTML('beforeend',
+  `<span>Mic ${i}</span><span class="bar"><i id="m${i}"></i></span><span id="d${i}">–</span>`);
+$('flip').checked = localStorage.kinectFlip === '1';
+$('flip').onchange = e => localStorage.kinectFlip = e.target.checked ? '1' : '0';
+let floor = null, smoothAngle = 0, lastHeard = 0;
+const HFOV = 57 * Math.PI / 180; // Kinect color camera horizontal field of view
+setInterval(async () => {
+  let a; try { a = await (await fetch('/audio')).json(); } catch { return; }
+  if (!a.rms) {  // the server restarts the microphones until they answer
+    $('dirtxt').textContent = a.error ?? 'Waiting for microphones…'; $('conf').textContent = '';
+    $('needle').setAttribute('opacity', '0.2'); $('voice').style.opacity = '0'; floor = null;
+    for (let i = 1; i <= 4; i++) { $('m' + i).style.transform = 'scaleX(0)'; $('d' + i).textContent = '–'; }
+    return;
+  }
+  a.rms.forEach((db, i) => {
+    $('m' + (i + 1)).style.transform = `scaleX(${Math.max(0, Math.min(1, (db + 95) / 65))})`;
+    $('d' + (i + 1)).textContent = db.toFixed(0) + ' dB';
+  });
+  const level = a.rms.reduce((x, y) => x + y) / 4;
+  floor = floor === null ? level : Math.min(level, floor + 0.05); // slowly rising noise floor
+  const speaking = level > floor + 8 && a.conf > 0.3;
+  const now = performance.now();
+  if (speaking && now - lastHeard > 1500) onVoice();
+  if (speaking) {
+    const ang = $('flip').checked ? -a.angle : a.angle;
+    smoothAngle = lastHeard && now - lastHeard < 600 ? smoothAngle * 0.6 + ang * 0.4 : ang;
+    lastHeard = now;
+    $('needle').style.transform = `rotate(${smoothAngle}deg)`;
+    $('dirtxt').textContent = Math.abs(smoothAngle) < 8 ? 'Ahead'
+      : `${Math.abs(smoothAngle).toFixed(0)}° ${smoothAngle < 0 ? 'left' : 'right'}`;
+    $('conf').textContent = `Match ${(a.conf * 100).toFixed(0)}%`;
+    const x = 0.5 + Math.tan(smoothAngle * Math.PI / 180) / (2 * Math.tan(HFOV / 2));
+    $('voice').style.left = Math.max(0, Math.min(1, x)) * 100 + '%';
+  }
+  const active = now - lastHeard < 800;
+  $('needle').setAttribute('opacity', active ? '1' : '0.2');
+  $('voice').style.opacity = active ? '1' : '0';
+  if (!active) { $('dirtxt').textContent = 'Quiet'; $('conf').textContent = `Noise floor ${floor.toFixed(0)} dB`; }
+}, 100);
+
+// ---- MediaPipe face tracking (runs locally in the browser; model in /vendor) ----
+let faceLm = null, oval = [], faceDist = '', face = null, faceCount = 0, faceMs = 0;
+const ov = $('overlay').getContext('2d');
+ov.scale(2, 2);  // overlay is drawn at twice the camera resolution so thin lines stay sharp
+
+// Sensitivity 1-10. 4 matches MediaPipe's default confidence (~0.5) and the original Follow me pacing.
+const sens = () => +$('sens').value;
+// Presence and tracking stop at 0.3: below that the tracker clings to a lost face instead of looking for it again.
+const confidence = () => { const c = 0.8 - 0.07 * sens(), k = Math.max(0.3, c); return { minFaceDetectionConfidence: c, minFacePresenceConfidence: k, minTrackingConfidence: k }; };
+$('sens').value = localStorage.kinectSens || 7;
+$('sensv').textContent = $('sens').value;
+$('sens').oninput = () => $('sensv').textContent = $('sens').value;
+$('sens').onchange = () => { localStorage.kinectSens = $('sens').value; faceLm?.setOptions(confidence()); };
+(async () => {
+  try {
+    const { FilesetResolver, FaceLandmarker } = await import('/vendor/vision_bundle.mjs');
+    const files = await FilesetResolver.forVisionTasks('/vendor/wasm');
+    oval = FaceLandmarker.FACE_LANDMARKS_FACE_OVAL.map(l => l.start);
+    faceLm = await FaceLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: '/vendor/face_landmarker.task', delegate: 'GPU' },
+      runningMode: 'VIDEO', numFaces: 3, outputFacialTransformationMatrixes: true, outputFaceBlendshapes: true,
+      ...confidence(),
+    });
+    
+  } catch (e) { $('facest').textContent = 'Face tracking failed to load'; console.error('face tracker', e); }
+})();
+
+// Only a soft outline: drawing eyes, mouth and mesh over the face looked like a mask.
+function drawOutline(lm, color) {
+  const P = oval.map(k => [lm[k].x * W, lm[k].y * H]), n = P.length, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  ov.strokeStyle = color; ov.lineWidth = 1.5; ov.beginPath(); ov.moveTo(...mid(P[n - 1], P[0]));
+  P.forEach((p, i) => ov.quadraticCurveTo(...p, ...mid(p, P[(i + 1) % n])));
+  ov.closePath(); ov.stroke();
+}
+
+function drawFace(lm, m, top) {
+  drawOutline(lm, 'rgba(124,196,160,.6)');
+  // Dot = where the head points: the forward axis (matrix column 3; x right, y up in the image)
+  const size = Math.hypot((lm[10].x - lm[152].x) * W, (lm[10].y - lm[152].y) * H);
+  ov.fillStyle = 'rgba(124,196,160,.9)'; ov.beginPath();
+  ov.arc((lm[10].x + lm[152].x) / 2 * W + m[8] * size * 0.8, (lm[10].y + lm[152].y) / 2 * H - m[9] * size * 0.8, 3, 0, 7); ov.fill();
+  if (faceDist) {
+    ov.font = '600 13px -apple-system, system-ui, sans-serif'; ov.textAlign = 'center';
+    const w = ov.measureText(faceDist).width + 14, lx = Math.max(w / 2, Math.min(W - w / 2, lm[10].x * W)), ly = Math.max(24, top * H - 10);
+    ov.fillStyle = 'rgba(17,18,20,.85)'; ov.beginPath(); ov.roundRect(lx - w / 2, ly - 15, w, 21, 5); ov.fill();
+    ov.fillStyle = '#e8e9eb'; ov.fillText(faceDist, lx, ly);
+  }
+}
+
+function detectFaces() {
+  if (!faceLm) return;
+  const t0 = performance.now();
+  const r = faceLm.detectForVideo($('rgb'), t0);
+  faceMs = performance.now() - t0;
+  ov.clearRect(0, 0, W, H);
+  faceCount = r.faceLandmarks.length;
+  if (!faceCount) { face = null; return; }
+  // Track the largest (usually nearest) face, but favor the one already tracked so the target doesn't jump.
+  let best = -1, bi = 0, boxes = [];
+  r.faceLandmarks.forEach((lm, i) => {
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+    for (const p of lm) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    boxes.push([x0, y0, x1, y1]);
+    const same = face && Math.hypot((x0 + x1 - face.box[0] - face.box[2]) / 2, (y0 + y1 - face.box[1] - face.box[3]) / 2) < 0.15;
+    const score = (x1 - x0) * (y1 - y0) * (same ? 2.5 : 1);
+    if (score > best) { best = score; bi = i; }
+  });
+  const show = $('areas').checked;
+  if (show) r.faceLandmarks.forEach((lm, i) => { if (i !== bi) drawOutline(lm, 'rgba(255,255,255,.35)'); });
+  const lm = r.faceLandmarks[bi];
+  // Head pose from the 4x4 transform (column-major): yaw/pitch/roll in degrees.
+  const m = r.facialTransformationMatrixes[bi].data;
+  const yaw = Math.atan2(-m[2], Math.hypot(m[6], m[10])) * 180 / Math.PI;
+  const pitch = Math.atan2(m[6], m[10]) * 180 / Math.PI;
+  const roll = Math.atan2(m[1], m[0]) * 180 / Math.PI;
+  const eyes = { x: (lm[33].x + lm[263].x) / 2, y: (lm[33].y + lm[263].y) / 2 };
+  if (show) drawFace(lm, m, boxes[bi][1]);
+  const shapes = Object.fromEntries((r.faceBlendshapes[bi]?.categories ?? []).map(c => [c.categoryName, c.score]));
+  face = { eyes, lm, shapes, box: boxes[bi], yaw, pitch, roll, t: performance.now() };
+}
+
+// ---- Hand + pinch mouse (tracked by hand.py, so it works while this tab is hidden) ----
+let hand = {};
+const hv = $('handov').getContext('2d'); hv.scale(2, 2);
+const BONES = [[0,1,2,3,4], [0,5,6,7,8], [5,9,13,17], [9,10,11,12], [13,14,15,16], [0,17,18,19,20]];
+const postHand = q => fetch('/hand?' + q, {method: 'POST'}).then(r => { if (!r.ok) throw 0; }).catch(() => { $('mouse').checked = !!hand.mouse; });
+$('mouse').onchange = e => postHand('mouse=' + +e.target.checked);
+$('speed').value = $('speedv').textContent = localStorage.kinectSpeed || 5;
+$('speed').oninput = () => { $('speedv').textContent = localStorage.kinectSpeed = $('speed').value; postHand('speed=' + $('speed').value); };
+
+$('areas').checked = localStorage.kinectAreas !== '0';
+$('areas').onchange = e => { localStorage.kinectAreas = e.target.checked ? '1' : '0'; drawHand(); };
+
+function drawHand() {
+  hv.clearRect(0, 0, W, H);
+  if (hand.mouse && $('areas').checked) {  // where each screen sits in the hand's area (hand.py works on the mirrored image)
+    hv.strokeStyle = 'rgba(255,255,255,.55)'; hv.lineWidth = 1; hv.setLineDash([6, 5]);
+    for (const [x0, y0, x1, y1] of hand.map) hv.strokeRect((1 - x1) * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H);
+    hv.setLineDash([]);
+  }
+  if (!hand.lm) return;
+  const P = hand.lm.map(([x, y]) => [x * W, y * H]), on = hand.pinch || hand.fist ? '#ffd166' : '#7cc4a0';
+  hv.lineCap = hv.lineJoin = 'round'; hv.strokeStyle = '#c9f2dd'; hv.lineWidth = 1.5; hv.beginPath();
+  for (const b of BONES) b.forEach((k, i) => hv[i ? 'lineTo' : 'moveTo'](...P[k]));
+  hv.stroke();
+  hv.strokeStyle = hv.fillStyle = on; hv.lineWidth = 2.5;
+  if (!hand.fist) { hv.beginPath(); hv.moveTo(...P[4]); hv.lineTo(...P[8]); hv.stroke(); }
+  for (const k of hand.fist ? [] : [4, 8]) { hv.beginPath(); hv.arc(...P[k], 3.5, 0, 7); hv.fill(); }
+  hv.beginPath(); hv.arc(...P[5], 7, 0, 7); hv[hand.pinch || hand.fist ? 'fill' : 'stroke']();  // knuckle = the point that moves the cursor
+}
+
+function showHand() {
+  $('mouse').checked = !!hand.mouse;
+  $('gesture').textContent = !hand.lm ? '–' : hand.held ? `Holding ${hand.held}` : hand.fist ? 'Fist' : hand.drag ? 'Dragging' : hand.pinch ? 'Pinch' : 'Open';
+  let d = '–';
+  if (hand.lm && lastDepth) {
+    const v = hand.lm.map(([x, y]) => lastDepth[Math.min(H - 1, Math.max(0, y * H | 0)) * W + Math.min(W - 1, Math.max(0, x * W | 0))]).filter(Boolean).sort((a, b) => a - b);
+    d = v.length > 5 ? (v[v.length >> 1] / 1000).toFixed(2) + ' m' : 'Too close to measure';
+  }
+  $('hdist').textContent = d;
+  const blocked = hand.mouse && !hand.allowed, st = $('handst');
+  st.classList.toggle('warn', !!hand.error || blocked);
+  st.textContent = hand.error ? hand.error
+    : blocked ? 'macOS is blocking it: allow your terminal in System Settings, Privacy & Security, Accessibility, then restart.'
+    : hand.paused ? 'You moved the mouse, hand paused'
+    : hand.mouse && hand.resting ? 'Hand resting. Raise it into the dashed area.'
+    : hand.snapped === 'screen' ? 'Window sent to the other screen. Open your hand.'
+    : hand.snapped ? `Window snapped ${hand.snapped === 'up' ? 'to full screen' : hand.snapped}. Open your hand.`
+    : hand.held ? 'Move to drag the window, swipe to snap it'
+    : hand.mouse && hand.fist ? 'No movable window here. Open your hand.'
+    : hand.mouse ? 'Pinch: click or drag. Fist: grab a window, swipe to snap it or send it to another screen.'
+    : 'Mouse is off. Press M to switch it on.';
+}
+
+(async () => {
+  let n = 0, sent = false;
+  for (;;) {
+    try {
+      const r = await fetch('/hand?after=' + n);
+      n = +r.headers.get('X-Seq'); hand = await r.json();
+      if (hand.speed && !sent) { sent = true; if (hand.speed !== +$('speed').value) postHand('speed=' + $('speed').value); }
+      if (!hand.speed) { sent = false; if (!hand.error) continue; }
+      drawHand(); showHand();
+    } catch { hand = {}; n = 0; sent = false; drawHand(); await new Promise(r => setTimeout(r, 1000)); }
+  }
+})();
+
+function exprText(b) {
+  const l = b.eyeBlinkLeft > 0.5, rt = b.eyeBlinkRight > 0.5, out = [];
+  if (l && rt) out.push('eyes closed'); else if (l || rt) out.push(`${l ? 'left' : 'right'} eye closed`);
+  if ((b.mouthSmileLeft + b.mouthSmileRight) / 2 > 0.4) out.push('smiling');
+  if (b.jawOpen > 0.3) out.push('mouth open');
+  if (b.browInnerUp > 0.5) out.push('eyebrows up');
+  const t = out.join(', ') || 'neutral';
+  return t[0].toUpperCase() + t.slice(1);
+}
+
+function poseText(f) {
+  const h = Math.abs(f.yaw) < 8 ? 'Ahead' : `${Math.abs(f.yaw).toFixed(0)}° to their ${f.yaw > 0 ? 'left' : 'right'}`;
+  const v = Math.abs(f.pitch) < 8 ? 'level' : `${Math.abs(f.pitch).toFixed(0)}° ${f.pitch > 0 ? 'down' : 'up'}`;
+  return `${h}, ${v}`;
+}
+
+setInterval(() => {
+  if (faceLm) $('facest').textContent = faceCount ? `${faceCount} in view, ${faceMs.toFixed(0)} ms` : 'No one in view';
+  if (!face || performance.now() - face.t > 500) { $('pose').textContent = $('fdist').textContent = $('roll').textContent = $('expr').textContent = '–'; faceDist = ''; return; }
+  $('roll').textContent = `${Math.round(face.roll) || 0}°`;
+  $('pose').textContent = poseText(face); $('expr').textContent = exprText(face.shapes);
+  if (lastDepth) {  // median depth over the whole face (depth and color are ~2.5 cm apart, so edges are approximate)
+    const vals = [];
+    for (const q of face.lm) {
+      const x = Math.min(W - 1, Math.max(0, q.x * W | 0)), y = Math.min(H - 1, Math.max(0, q.y * H | 0));
+      const v = lastDepth[y * W + x]; if (v) vals.push(v);
+    }
+    vals.sort((a, b) => a - b);
+    faceDist = vals.length > 60 ? `${(vals[vals.length >> 1] / 1000).toFixed(2)} m` : '';
+    $('fdist').textContent = faceDist || 'Too close to measure';
+  }
+}, 250);
+
+// ---- Follow me: tilt to keep the nearest person's head near the top of the frame ----
+// Only tilts (the Kinect motor has no pan). Moves rarely and in small steps to spare the plastic gears.
+const VFOV = 43;              // Kinect vertical field of view, degrees
+const HEAD_TARGET = 0.15;     // where the top of the head should sit (fraction of frame height)
+const deadband = () => 0.1 - 0.0075 * sens();   // ignore errors smaller than this (fraction of frame height)
+const movePause = () => 3500 - 250 * sens();    // ms between moves
+const EYES_TARGET = 0.35;    // with a detected face: where the eyes should sit
+let lastMove = 0, headRow = null;
+$('follow').checked = localStorage.kinectFollow === '1';
+$('follow').onchange = e => { localStorage.kinectFollow = e.target.checked ? '1' : '0'; headRow = null; };
+
+function findHead(d) {
+  // Nearest layer = pixels within 35 cm of the closest 2% of valid depth (people are usually nearest).
+  const vals = [];
+  for (let i = 0; i < W * H; i += 16) if (d[i] > 500 && d[i] < 3500) vals.push(d[i]);
+  if (vals.length < 400) return null;
+  vals.sort((a, b) => a - b);
+  const near = vals[Math.floor(vals.length * 0.02)], lim = near + 350;
+  // Topmost row with a solid run of near pixels = top of head (or of whatever is nearest).
+  let total = 0, top = null;
+  for (let y = 0; y < H; y += 2) {
+    let n = 0;
+    for (let x = 80; x < W - 80; x += 2) { const v = d[y * W + x]; if (v > 500 && v < lim) n++; }
+    if (n > 12 && top === null) top = y;
+    total += n;
+  }
+  return total > 1500 ? top : null;   // need a person-sized blob
+}
+
+function onVoice() {
+  fetch('/led?mode=4', {method: 'POST'});  // blink green: "I heard you"
+  setTimeout(() => fetch(`/led?mode=${$('led').value}`, {method: 'POST'}), 1500);
+}
+
+setInterval(() => {
+  if (!$('follow').checked || !lastDepth || !online) { headRow = null; $('followst').textContent = ''; return; }
+  // Tilting the camera would drag the cursor along with it.
+  if (hand.mouse && hand.lm) { headRow = null; $('followst').textContent = 'Paused for hand'; return; }
+  headRow = findHead(lastDepth);
+  $('followst').textContent = face && performance.now() - face.t < 400 ? 'Following face'
+    : headRow === null ? 'No one to follow' : 'Following nearest shape';
+  const now = performance.now();
+  // Wait for the motor to stop, the depth to settle and a pause between moves.
+  if (curStatus === 4 || now - lastStill < 800 || now - lastMove < movePause()) return;
+  if (headRow === null && !(face && now - face.t < 400)) return;
+  const haveFace = face && now - face.t < 400;
+  let err;
+  if (haveFace) err = face.eyes.y - EYES_TARGET;  // eyes ~35% from the top
+  else {
+    err = headRow / H - HEAD_TARGET;              // >0: head too low in frame -> tilt down
+    if (headRow === 0) err = -0.15;               // head cut off at the top -> tilt up a bit
+  }
+  if (Math.abs(err) < deadband()) return;
+  const step = Math.max(-6, Math.min(6, -err * VFOV));
+  lastMove = now;
+  setTilt(curAngle + step);
+}, 300);
+
+// Mark the detected head line on the depth view.
+const _drawDepth = drawDepth;
+drawDepth = buf => {
+  _drawDepth(buf);
+  showHover();
+  if (headRow !== null && $('follow').checked && !(face && performance.now() - face.t < 400)) {
+    depCtx.strokeStyle = '#ffffff'; depCtx.setLineDash([8, 6]); depCtx.lineWidth = 2;
+    depCtx.beginPath(); depCtx.moveTo(0, headRow); depCtx.lineTo(W, headRow); depCtx.stroke();
+    depCtx.setLineDash([]);
+  }
+};
+
+loop('rgb', drawRgb);
+loop('depth', drawDepth);
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+bridge
+mic
+venv/
+__pycache__/
+*.task
+*.part
+audios.bin
+.DS_Store

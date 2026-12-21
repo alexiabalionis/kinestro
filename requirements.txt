@@ -1,0 +1,2 @@
+mediapipe==1.5.0
+pyobjc-framework-Quartz==13.1
