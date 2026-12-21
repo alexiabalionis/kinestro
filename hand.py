@@ -150,7 +150,7 @@ class Controller:
             self.release()
         if away > (HOLD_GRACE if self.down or self.held else LOST_GRACE):
             self.park()
-            self.pinched = self.fist = self.fist_spent = False
+            self.pinched = self.fist = self.fist_spent = self.resting = False
             self.close = self.open = self.fist_count = 0
             self.filters = self.raw = None
 
@@ -327,20 +327,25 @@ def main():
         return [(r.origin.x, r.origin.y, r.size.width, r.size.height) for r in rects]
 
     ctl, lock = Controller(post, cursor, screens, Windows()), threading.Lock()
+    watching = threading.Event()   # set once we can see the real mouse
+    wanted = False                 # the user switched mouse control on, even if macOS does not allow it
+
+    def allowed():
+        return bool(Q.CGPreflightPostEventAccess() and Windows.allowed() and watching.is_set())
 
     def commands():
+        nonlocal wanted
         for line in sys.stdin:
             name, _, value = line.strip().partition(" ")
             with lock:
                 if name == "mouse":
-                    ctl.set_enabled(value == "1" and watching.is_set())
+                    wanted = value == "1"
+                    ctl.set_enabled(wanted and watching.is_set())
                 elif name == "speed":
                     ctl.speed = min(10, max(1, int(value)))
         with lock:
             ctl.set_enabled(False)   # server went away: never leave a button pressed
             os._exit(0)
-
-    watching = threading.Event()
 
     def watch_real_mouse():
         """Our own events carry this process's id; anything else counts as the user."""
@@ -403,7 +408,7 @@ def main():
             state = {"mouse": ctl.enabled, "speed": ctl.speed, "pinch": ctl.pinched, "down": ctl.down, "drag": ctl.dragging,
                      "fist": ctl.fist, "held": ctl.held, "snapped": ctl.snapped if ctl.fist else "",
                      "paused": now < ctl.paused_until, "resting": ctl.resting, "map": ctl.screen_map(),
-                     "allowed": bool(Q.CGPreflightPostEventAccess() and Windows.allowed() and watching.is_set()), "ms": round((time.monotonic() - now) * 1000),
+                     "blocked": wanted and not allowed(), "ms": round((time.monotonic() - now) * 1000),
                      "ratio": ratio and round(ratio, 2), "lm": lm and [[round(x, 4), round(y, 4)] for x, y in lm]}
         print(json.dumps(state), flush=True)
 

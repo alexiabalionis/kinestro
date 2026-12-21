@@ -247,6 +247,7 @@ document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setView(b.d
 setView(['both', 'color', 'depth'].includes(localStorage.kinectView) ? localStorage.kinectView : 'both');
 
 let online = true;
+const post = url => fetch(url, {method: 'POST'}).catch(() => {});
 async function loop(kind, draw) {
   let seq = 0;
   for (;;) {
@@ -256,7 +257,9 @@ async function loop(kind, draw) {
       seq = +r.headers.get('X-Seq');
       const buf = await r.arrayBuffer();
       online = true;
-      if (buf.byteLength) { draw(buf); if (seq !== prev) frames[kind]++; }
+      if (!buf.byteLength) continue;
+      if (seq !== prev) frames[kind]++;
+      try { draw(buf); } catch (e) { console.error(kind, e); }  // a drawing bug is not a lost connection
     } catch (e) {
       online = false;
       await new Promise(r => setTimeout(r, 1000));
@@ -270,10 +273,10 @@ function drawRgb(buf) {
     d[i*4] = s[j]; d[i*4+1] = s[j+1]; d[i*4+2] = s[j+2]; d[i*4+3] = 255;
   }
   rgbCtx.putImageData(rgbImg, 0, 0);
-  if (typeof detectFaces === 'function') detectFaces();
+  detectFaces();
 }
 
-var drawDepth = function (buf) {
+function drawDepth(buf) {
   const s = new Uint16Array(buf), d = depImg.data;
   lastDepth = s;
   const near = +$('near').value, far = +$('far').value, span = Math.max(1, far - near);
@@ -288,6 +291,21 @@ var drawDepth = function (buf) {
     d[o+3] = 255;
   }
   depCtx.putImageData(depImg, 0, 0);
+  showHover();
+  if (headRow !== null && $('follow').checked && !faceFresh()) {  // the line Follow me is keeping in view
+    depCtx.strokeStyle = '#ffffff'; depCtx.setLineDash([8, 6]); depCtx.lineWidth = 2;
+    depCtx.beginPath(); depCtx.moveTo(0, headRow); depCtx.lineTo(W, headRow); depCtx.stroke();
+    depCtx.setLineDash([]);
+  }
+}
+
+// Depth in mm at a point given as fractions of the image; 0 = no reading
+const clamp = (v, max) => Math.min(max, Math.max(0, v | 0));
+const depthAt = (x, y) => lastDepth[clamp(y * H, H - 1) * W + clamp(x * W, W - 1)];
+// Median over many points (depth and color are ~2.5 cm apart, so edges are approximate); '' with too few readings
+function medianDepth(points, atLeast) {
+  const v = points.map(([x, y]) => depthAt(x, y)).filter(Boolean).sort((a, b) => a - b);
+  return v.length > atLeast ? `${(v[v.length >> 1] / 1000).toFixed(2)} m` : '';
 }
 
 // Distance under the pointer; refreshed with every frame while the pointer rests
@@ -300,8 +318,7 @@ $('depth').addEventListener('pointermove', e => {
 $('depth').addEventListener('pointerleave', () => { hover = null; $('tip').hidden = true; });
 function showHover() {
   if (!hover || !lastDepth) return;
-  const x = Math.min(W - 1, Math.max(0, hover.x * W | 0)), y = Math.min(H - 1, Math.max(0, hover.y * H | 0));
-  const v = lastDepth[y * W + x], tip = $('tip');
+  const v = depthAt(hover.x, hover.y), tip = $('tip');
   tip.textContent = v ? `${(v / 1000).toFixed(2)} m` : 'No reading';
   tip.style.left = Math.min(92, Math.max(8, hover.x * 100)) + '%'; tip.style.top = hover.y * 100 + '%';
   tip.classList.toggle('below', hover.y < 0.12);
@@ -313,7 +330,7 @@ let target = 0;
 function setTilt(deg) {
   target = Math.max(-27, Math.min(27, Math.round(deg)));
   $('tilt').value = target; $('target').textContent = target + '°';
-  fetch(`/tilt?deg=${target}`, {method: 'POST'}).catch(() => {});
+  post(`/tilt?deg=${target}`);
 }
 // Moving the tilt by hand turns Follow me off; otherwise it would undo the move.
 function manualTilt(deg) {
@@ -331,7 +348,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '0') manualTilt(0);
   if (e.key === 'm' || e.key === 'M') $('mouse').click();
 });
-$('led').onchange = e => fetch(`/led?mode=${e.target.value}`, {method: 'POST'});
+$('led').onchange = e => post(`/led?mode=${e.target.value}`);
 
 const legend = $('legend').getContext('2d');
 function syncRange() {
@@ -419,6 +436,7 @@ setInterval(async () => {
 
 // ---- MediaPipe face tracking (runs locally in the browser; model in /vendor) ----
 let faceLm = null, oval = [], faceDist = '', face = null, faceCount = 0, faceMs = 0;
+const faceFresh = (ms = 400) => !!face && performance.now() - face.t < ms;
 const ov = $('overlay').getContext('2d');
 ov.scale(2, 2);  // overlay is drawn at twice the camera resolution so thin lines stay sharp
 
@@ -440,7 +458,6 @@ $('sens').onchange = () => { localStorage.kinectSens = $('sens').value; faceLm?.
       runningMode: 'VIDEO', numFaces: 3, outputFacialTransformationMatrixes: true, outputFaceBlendshapes: true,
       ...confidence(),
     });
-    
   } catch (e) { $('facest').textContent = 'Face tracking failed to load'; console.error('face tracker', e); }
 })();
 
@@ -531,16 +548,11 @@ function drawHand() {
 function showHand() {
   $('mouse').checked = !!hand.mouse;
   $('gesture').textContent = !hand.lm ? '–' : hand.held ? `Holding ${hand.held}` : hand.fist ? 'Fist' : hand.drag ? 'Dragging' : hand.pinch ? 'Pinch' : 'Open';
-  let d = '–';
-  if (hand.lm && lastDepth) {
-    const v = hand.lm.map(([x, y]) => lastDepth[Math.min(H - 1, Math.max(0, y * H | 0)) * W + Math.min(W - 1, Math.max(0, x * W | 0))]).filter(Boolean).sort((a, b) => a - b);
-    d = v.length > 5 ? (v[v.length >> 1] / 1000).toFixed(2) + ' m' : 'Too close to measure';
-  }
-  $('hdist').textContent = d;
-  const blocked = hand.mouse && !hand.allowed, st = $('handst');
-  st.classList.toggle('warn', !!hand.error || blocked);
+  $('hdist').textContent = hand.lm && lastDepth ? medianDepth(hand.lm, 5) || 'Too close to measure' : '–';
+  const st = $('handst');
+  st.classList.toggle('warn', !!(hand.error || hand.blocked));
   st.textContent = hand.error ? hand.error
-    : blocked ? 'macOS is blocking it: allow your terminal in System Settings, Privacy & Security, Accessibility, then restart.'
+    : hand.blocked ? 'macOS is blocking it: allow your terminal in System Settings, Privacy & Security, Accessibility, then restart.'
     : hand.paused ? 'You moved the mouse, hand paused'
     : hand.mouse && hand.resting ? 'Hand resting. Raise it into the dashed area.'
     : hand.snapped === 'screen' ? 'Window sent to the other screen. Open your hand.'
@@ -582,17 +594,11 @@ function poseText(f) {
 
 setInterval(() => {
   if (faceLm) $('facest').textContent = faceCount ? `${faceCount} in view, ${faceMs.toFixed(0)} ms` : 'No one in view';
-  if (!face || performance.now() - face.t > 500) { $('pose').textContent = $('fdist').textContent = $('roll').textContent = $('expr').textContent = '–'; faceDist = ''; return; }
+  if (!faceFresh(500)) { $('pose').textContent = $('fdist').textContent = $('roll').textContent = $('expr').textContent = '–'; faceDist = ''; return; }
   $('roll').textContent = `${Math.round(face.roll) || 0}°`;
   $('pose').textContent = poseText(face); $('expr').textContent = exprText(face.shapes);
-  if (lastDepth) {  // median depth over the whole face (depth and color are ~2.5 cm apart, so edges are approximate)
-    const vals = [];
-    for (const q of face.lm) {
-      const x = Math.min(W - 1, Math.max(0, q.x * W | 0)), y = Math.min(H - 1, Math.max(0, q.y * H | 0));
-      const v = lastDepth[y * W + x]; if (v) vals.push(v);
-    }
-    vals.sort((a, b) => a - b);
-    faceDist = vals.length > 60 ? `${(vals[vals.length >> 1] / 1000).toFixed(2)} m` : '';
+  if (lastDepth) {
+    faceDist = medianDepth(face.lm.map(p => [p.x, p.y]), 60);
     $('fdist').textContent = faceDist || 'Too close to measure';
   }
 }, 250);
@@ -627,8 +633,8 @@ function findHead(d) {
 }
 
 function onVoice() {
-  fetch('/led?mode=4', {method: 'POST'});  // blink green: "I heard you"
-  setTimeout(() => fetch(`/led?mode=${$('led').value}`, {method: 'POST'}), 1500);
+  post('/led?mode=4');  // blink green: "I heard you"
+  setTimeout(() => post(`/led?mode=${$('led').value}`), 1500);
 }
 
 setInterval(() => {
@@ -636,13 +642,13 @@ setInterval(() => {
   // Tilting the camera would drag the cursor along with it.
   if (hand.mouse && hand.lm) { headRow = null; $('followst').textContent = 'Paused for hand'; return; }
   headRow = findHead(lastDepth);
-  $('followst').textContent = face && performance.now() - face.t < 400 ? 'Following face'
+  const haveFace = faceFresh();
+  $('followst').textContent = haveFace ? 'Following face'
     : headRow === null ? 'No one to follow' : 'Following nearest shape';
   const now = performance.now();
   // Wait for the motor to stop, the depth to settle and a pause between moves.
   if (curStatus === 4 || now - lastStill < 800 || now - lastMove < movePause()) return;
-  if (headRow === null && !(face && now - face.t < 400)) return;
-  const haveFace = face && now - face.t < 400;
+  if (headRow === null && !haveFace) return;
   let err;
   if (haveFace) err = face.eyes.y - EYES_TARGET;  // eyes ~35% from the top
   else {
@@ -654,18 +660,6 @@ setInterval(() => {
   lastMove = now;
   setTilt(curAngle + step);
 }, 300);
-
-// Mark the detected head line on the depth view.
-const _drawDepth = drawDepth;
-drawDepth = buf => {
-  _drawDepth(buf);
-  showHover();
-  if (headRow !== null && $('follow').checked && !(face && performance.now() - face.t < 400)) {
-    depCtx.strokeStyle = '#ffffff'; depCtx.setLineDash([8, 6]); depCtx.lineWidth = 2;
-    depCtx.beginPath(); depCtx.moveTo(0, headRow); depCtx.lineTo(W, headRow); depCtx.stroke();
-    depCtx.setLineDash([]);
-  }
-};
 
 loop('rgb', drawRgb);
 loop('depth', drawDepth);

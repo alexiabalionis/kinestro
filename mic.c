@@ -56,7 +56,7 @@ static void analyse(void) {
     double conf = (ea > 0 && eb > 0) ? best / sqrt(ea * eb) : 0;
     // Positive lag: sound reached mic1 first (mic4 lags), i.e. source is on mic1's side.
     double sn = -((bl + frac) / 16000.0) * 343.0 / MIC_SPAN;
-    if (sn > 1) sn = 1; if (sn < -1) sn = -1;
+    sn = fmax(-1, fmin(1, sn));
     double angle = asin(sn) * 180 / M_PI;   // negative = mic1 side, positive = mic4 side
     char js[200];
     int n = snprintf(js, sizeof js, "{\"rms\":[%.1f,%.1f,%.1f,%.1f],\"angle\":%.1f,\"conf\":%.2f}",

@@ -103,6 +103,10 @@ class PinchMouse(unittest.TestCase):
         self.assertEqual(self.kinds()[-1], "up"); n = len(self.ev)
         self.run_hand(.6, .9, True, 10); self.assertEqual(len(self.ev), n)
 
+    def test_hand_that_left_is_not_resting(self):
+        self.run_hand(.5, .9, False); self.assertTrue(self.c.resting)
+        self.c.lost(self.t + 1); self.assertFalse(self.c.resting)
+
     def test_real_mouse_takes_over_then_returns(self):
         self.run_hand(.4, .4, True); self.real_mouse(900, 700); n = len(self.ev)
         self.run_hand(.6, .4, True, 10)

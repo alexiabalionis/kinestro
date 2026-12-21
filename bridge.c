@@ -7,12 +7,14 @@
 #include <stdint.h>
 #include <pthread.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #include <math.h>
 #include <libfreenect/libfreenect.h>
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static int has_tilt = 0, want_led = -1, quit = 0;
+static int has_tilt = 0, want_led = -1;
+static volatile int quit = 0;
 static double tilt_target = 0;
 static volatile double last_video = 0, last_depth = 0;
 static double now(void);
@@ -34,15 +36,16 @@ static void *read_cmds(void *arg) {
     while (fgets(line, sizeof line, stdin)) {
         double v;
         pthread_mutex_lock(&lock);
-        if (sscanf(line, "tilt %lf", &v) == 1) { tilt_target = v < -27 ? -27 : v > 27 ? 27 : v; has_tilt = 1; }
-        else if (sscanf(line, "led %lf", &v) == 1) want_led = (int)v;
+        if (sscanf(line, "tilt %lf", &v) == 1 && !isnan(v)) { tilt_target = v < -27 ? -27 : v > 27 ? 27 : v; has_tilt = 1; }
+        else if (sscanf(line, "led %lf", &v) == 1 && v >= 0 && v <= 6) want_led = (int)v;
         pthread_mutex_unlock(&lock);
     }
     quit = 1; // parent closed stdin
     return NULL;
 }
 
-static double now(void) { struct timeval tv; gettimeofday(&tv, NULL); return tv.tv_sec + tv.tv_usec / 1e6; }
+// Monotonic: a clock adjustment must not look like a stalled stream.
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
 int main(void) {
     freenect_context *ctx;

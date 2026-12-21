@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local web UI for the Kinect v1. Runs ./bridge and serves http://127.0.0.1:8765 (stdlib only)."""
-import json, os, struct, subprocess, sys, threading, time
+import os, struct, subprocess, sys, threading, time
+from collections import deque
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -10,8 +11,37 @@ PORT = int(os.environ.get("PORT", 8765))
 latest = {"V": b"", "D": b"", "T": b"{}", "A": b"{}", "H": b"{}"}
 seq = {"V": 0, "D": 0, "H": 0}
 cond = threading.Condition()
+stopping = threading.Event()
+bridge = mic = hand = None
 
-bridge = None
+
+def start(*cmd, **options):
+    """Run a helper that stops when its stdin closes. In its own session, so that Ctrl-C reaches only this server
+    and the helpers can finish properly (release the mouse button, close the Kinect)."""
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True, **options)
+
+
+def stop(proc, timeout):
+    if not proc or proc.poll() is not None:
+        return
+    try:
+        proc.stdin.close()
+    except OSError:
+        pass   # it died with a command still unsent
+    try:
+        proc.wait(timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()   # a hung helper would keep the Kinect busy
+        proc.wait()
+
+
+def send(proc, line):
+    try:
+        proc.stdin.write((line + "\n").encode())
+        proc.stdin.flush()
+        return True
+    except (AttributeError, OSError, ValueError):   # not started, or gone
+        return False
 
 
 def reader():
@@ -19,6 +49,8 @@ def reader():
     while True:
         hdr = out.read(5)
         if len(hdr) < 5:
+            if stopping.is_set():
+                return
             print("The Kinect connection closed. Check its USB cable and power adapter, and that no other program is using it.\n"
                   "If you just stopped another run, try again.", file=sys.stderr)
             os._exit(1)
@@ -32,8 +64,6 @@ def reader():
 
 
 FIRMWARE = os.path.expanduser("~/.libfreenect/audios.bin")
-stopping = threading.Event()
-mic = None
 
 
 def mic_reader(proc, seen):
@@ -45,23 +75,13 @@ def mic_reader(proc, seen):
         seen[0] = time.monotonic()
 
 
-def stop_mic():
-    if mic and mic.poll() is None:
-        mic.stdin.close()
-        try:
-            mic.wait(timeout=4)
-        except subprocess.TimeoutExpired:
-            mic.kill()
-            mic.wait()
-
-
 def mic_supervisor():
     """Keep ./mic alive. The audio stream often comes up dead (or dies) while video runs; a restart fixes it."""
     global mic
     with cond:  # video start-up disturbs audio, so let both streams settle first
         cond.wait_for(lambda: seq["V"] > 60 and seq["D"] > 60)
     while not stopping.is_set():
-        mic = subprocess.Popen([os.path.join(HERE, "mic")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        mic = start(os.path.join(HERE, "mic"))
         seen = [time.monotonic() + 2]  # 2 s extra to open the device
         threading.Thread(target=mic_reader, args=(mic, seen), daemon=True).start()
         while mic.poll() is None and time.monotonic() - seen[0] < 3:
@@ -72,12 +92,11 @@ def mic_supervisor():
         else:
             latest["A"] = b'{"error":"Microphone firmware missing, see the README"}'
         print("no microphone data, restarting ./mic", file=sys.stderr)
-        stop_mic()
+        stop(mic, 4)
         stopping.wait(3)
 
 
 HAND_PYTHON = os.path.join(HERE, "venv/bin/python")   # made by "make setup"
-hand = None
 
 
 def set_hand(body):
@@ -94,46 +113,45 @@ def hand_supervisor():
     with cond:
         cond.wait_for(lambda: seq["V"] > 0)
     while not stopping.is_set():
-        hand = subprocess.Popen([HAND_PYTHON, os.path.join(HERE, "hand.py"), str(PORT)], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        hand = start(HAND_PYTHON, os.path.join(HERE, "hand.py"), str(PORT), stderr=subprocess.PIPE)
+        # MediaPipe logs a lot, so show its last lines only if the tracker dies.
+        errors = deque(maxlen=15)
+        threading.Thread(target=errors.extend, args=(hand.stderr,), daemon=True).start()
         for line in hand.stdout:
             set_hand(line)
+        hand.wait()
+        if stopping.is_set():
+            return
+        print("hand tracker stopped, restarting. Its last messages:\n" + b"".join(list(errors)).decode(errors="replace"), file=sys.stderr)
         set_hand(b'{"error":"Hand tracker stopped, restarting"}')
         stopping.wait(5)
 
 
-def send_hand(line):
-    try:
-        hand.stdin.write((line + "\n").encode())
-        hand.stdin.flush()
-        return True
-    except (AttributeError, OSError, ValueError):
-        return False
+def number(query, name, low, high, kind=int):
+    """A query parameter as a number. ValueError if it is outside low..high (or nan), KeyError if missing."""
+    value = kind(query[name][0])
+    if not low <= value <= high:
+        raise ValueError(name)
+    return value
 
 
-def stop_hand():
-    if hand and hand.poll() is None:
-        hand.stdin.close()  # hand.py releases the mouse button and exits
-        try:
-            hand.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            hand.kill()
-
-
-def send_cmd(line):
-    bridge.stdin.write((line + "\n").encode())
-    bridge.stdin.flush()
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):   # a tab closed mid-frame is not an error
+            super().handle_error(request, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, body, ctype, code=200):
+    def _send(self, body, ctype, code=200, **headers):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), str(value))
         self.end_headers()
         self.wfile.write(body)
 
@@ -159,17 +177,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(f.read(), "text/html; charset=utf-8")
         elif u.path in ("/rgb", "/depth", "/hand"):
             t = {"/rgb": "V", "/depth": "D", "/hand": "H"}[u.path]
-            after = int(parse_qs(u.query).get("after", ["0"])[0])
+            try:
+                after = int(parse_qs(u.query).get("after", ["0"])[0])
+            except ValueError:
+                return self._send(b"bad request", "text/plain", 400)
             with cond:  # wait for a frame newer than the client's last one
                 cond.wait_for(lambda: seq[t] > after, timeout=2)
                 body, n = latest[t], seq[t]
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("X-Seq", str(n))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            self._send(body, "application/octet-stream", X_Seq=n)
         elif u.path == "/state":
             self._send(latest["T"], "application/json")
         elif u.path.startswith("/vendor/"):
@@ -193,27 +208,32 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         try:
             if u.path == "/tilt":
-                send_cmd(f"tilt {float(q['deg'][0])}")
+                ok = send(bridge, f"tilt {number(q, 'deg', -27, 27, float)}")
             elif u.path == "/led":
-                send_cmd(f"led {int(q['mode'][0])}")
+                ok = send(bridge, f"led {number(q, 'mode', 0, 6)}")
             elif u.path == "/hand":
-                cmds = [f"{k} {int(q[k][0])}" for k in ("mouse", "speed") if k in q]
-                if not all(send_hand(c) for c in cmds):
-                    return self._send(b"hand tracker not running", "text/plain", 503)
+                cmds = [f"{k} {number(q, k, low, high)}" for k, low, high in (("mouse", 0, 1), ("speed", 1, 10)) if k in q]
+                ok = all(send(hand, c) for c in cmds)
             else:
                 return self._send(b"not found", "text/plain", 404)
         except (KeyError, ValueError):
             return self._send(b"bad request", "text/plain", 400)
+        if not ok:
+            return self._send(b"not running", "text/plain", 503)
         self._send(b"{}", "application/json")
 
 
 def main():
     global bridge
-    bridge = subprocess.Popen([os.path.join(HERE, "bridge")], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:   # before touching the Kinect: another kinestro may be using it
+        srv = Server(("127.0.0.1", PORT), Handler)
+    except OSError as e:
+        sys.exit(f"Could not open port {PORT} ({e.strerror}). Is kinestro already running? "
+                 f"If not, choose another port: PORT={PORT + 1} make run")
+    bridge = start(os.path.join(HERE, "bridge"))
     threading.Thread(target=reader, daemon=True).start()
     threading.Thread(target=mic_supervisor, daemon=True).start()
     threading.Thread(target=hand_supervisor, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"kinestro on http://127.0.0.1:{PORT}")
     try:
         srv.serve_forever()
@@ -221,10 +241,9 @@ def main():
         pass
     finally:
         stopping.set()
-        stop_hand()
-        stop_mic()
-        bridge.stdin.close()
-        bridge.wait(timeout=5)
+        stop(hand, 3)
+        stop(mic, 4)
+        stop(bridge, 5)
 
 
 if __name__ == "__main__":

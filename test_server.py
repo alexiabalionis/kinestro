@@ -1,12 +1,12 @@
 """The server shows a camera and moves the mouse: only its own page may reach it. No Kinect needed."""
-import http.client, threading, unittest
+import http.client, sys, threading, unittest
 import server
 
 
 class Access(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.srv = server.Server(("127.0.0.1", 0), server.Handler)
         server.PORT = cls.srv.server_port
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
@@ -36,6 +36,28 @@ class Access(unittest.TestCase):
 
     def test_no_files_outside_vendor(self):
         self.assertEqual(self.ask("GET", "/vendor/../server.py"), 404)
+
+    def test_bad_numbers_never_reach_the_kinect(self):
+        for path in ("/tilt?deg=nan", "/tilt?deg=90", "/tilt", "/led?mode=99", "/led?mode=x", "/hand?mouse=2", "/hand?speed=0"):
+            self.assertEqual(self.ask("POST", path), 400, path)
+        self.assertEqual(self.ask("GET", "/rgb?after=x"), 400)
+
+    def test_commands_without_a_kinect(self):
+        self.assertEqual(self.ask("POST", "/tilt?deg=5"), 503)
+
+
+class Helpers(unittest.TestCase):
+    def test_stop_lets_a_helper_finish(self):
+        p = server.start(sys.executable, "-c", "import sys; sys.stdin.read(); print('done')")
+        server.stop(p, 10)
+        self.assertEqual((p.returncode, p.stdout.read().strip()), (0, b"done"))
+        p.stdout.close()
+
+    def test_stop_kills_a_hung_helper(self):
+        p = server.start(sys.executable, "-c", "import time; time.sleep(60)")
+        server.stop(p, 0.2)
+        self.assertLess(p.returncode, 0)
+        p.stdout.close()
 
 
 if __name__ == "__main__":
