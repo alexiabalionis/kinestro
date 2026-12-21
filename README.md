@@ -1,83 +1,190 @@
-# kinect-ui
+<p align="center"><img src="docs/banner.svg" alt="kinect-ui: move your Mac's windows with your bare hands, using an old Xbox 360 Kinect" width="100%"></p>
 
-See through an Xbox 360 Kinect on a Mac, and control the Mac with your hand.
+<p align="center">
+  <a href="https://github.com/alexiabalionis/kinect-ui/actions/workflows/test.yml"><img src="https://github.com/alexiabalionis/kinect-ui/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-7cc4a0" alt="macOS, Apple Silicon">
+  <img src="https://img.shields.io/badge/Kinect-Xbox%20360-7cc4a0" alt="Xbox 360 Kinect">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-7cc4a0" alt="Apache 2.0 license"></a>
+</p>
 
-A local web page shows the Kinect's color and depth video, tracks your face, points at whoever is making noise, and tilts the camera. A separate hand tracker moves the mouse, clicks, and drags or throws windows between screens.
+<p align="center">
+  <a href="#-hand-moves">Hand moves</a> ·
+  <a href="#-set-it-up">Set it up</a> ·
+  <a href="#-something-went-wrong">Help</a> ·
+  <a href="#-privacy">Privacy</a> ·
+  <a href="#-em-português">Português</a>
+</p>
 
-*[Resumo em português](#em-português)*
+Got an old Kinect in a drawer? Plug it into your Mac and:
 
-## What you need
+- 🖐️ **Use your hand as a mouse.** Point, click, drag, and throw windows from one screen to another.
+- 🌈 **See in depth.** Watch the room in colors that show how far away everything is.
+- 🙂 **Be followed.** The camera tilts by itself to keep your face in view.
+- 🔊 **See where sound comes from.** Clap, and a line points at you.
 
-- An Xbox 360 Kinect (v1) with the USB and power adapter. The Xbox One Kinect (v2) will not work.
-- A Mac with [Homebrew](https://brew.sh), Xcode command line tools and Python 3.12 or newer.
-- Chrome. Other browsers are untested.
+Everything happens on your own Mac. No account, no cloud.
 
-It has been tested on one Apple Silicon Mac with one Kinect. Reports from other setups are welcome.
+## ✋ Hand moves
 
-## Install
+| | Do this | And this happens |
+|:-:|---|---|
+| <img src="docs/move.svg" width="170" alt="Open hand moving"> | **Move your open hand** | The cursor follows, across all your screens |
+| <img src="docs/pinch.svg" width="170" alt="Thumb and index finger touching"> | **Touch thumb and index finger** | Click. Twice quickly to double-click, or keep them closed and move to drag |
+| <img src="docs/grab.svg" width="170" alt="Closed fist holding a window"> | **Close your fist** | Grabs the window under the cursor. Move to drag it, open your hand to let go |
+| <img src="docs/throw.svg" width="170" alt="Closed fist swiping up toward another screen"> | **Fist + quick swipe**, like shooing a fly | Throws the window to the screen on that side. No screen there? Left and right fill half the screen, up fills it all |
 
-    brew install libfreenect
-    make setup    # builds the C programs, creates ./venv, downloads Google's face and hand models (12 MB)
-    make run      # http://127.0.0.1:8765
+> [!TIP]
+> **Want your mouse back? Just use it.** The moment you touch the real mouse, your hand stops controlling it. Hand control is also off every time you start.
 
-**Microphones (optional).** They need Microsoft's firmware, which can't be shipped here. libfreenect has a script that extracts it from an Xbox 360 system update:
+## 🧰 What you need
 
-    python3 "$(brew --prefix libfreenect)/share/fwfetcher.py"
-    mkdir -p ~/.libfreenect && mv audios.bin ~/.libfreenect/
+- **An Xbox 360 Kinect** with the adapter that has a USB plug and a wall plug. The newer Xbox One Kinect won't work.
+- **A Mac.** It was tested on one with an Apple chip (M1 or newer).
+- **Chrome** to open the page.
+- No programming. You'll copy and paste a few lines.
 
-**Mouse control (optional).** macOS asks for permission: System Settings > Privacy & Security > Accessibility, and allow the terminal you run it from. That lets anything started from that terminal control the Mac, so remove it when you no longer need it.
+## 🚀 Set it up
 
-## Hand control
+You'll paste a few lines into **Terminal**, an app that is already on your Mac. Press <kbd>⌘</kbd> <kbd>Space</kbd>, type `Terminal` and press <kbd>Return</kbd>. Paste one step at a time and wait for it to finish.
 
-Off at every start. Turn it on with **Control mouse** or the **M** key, and raise one hand.
+**1. Install Homebrew**, which installs free software. Follow the instructions on [brew.sh](https://brew.sh). Skip this if you already have it.
 
-| Gesture | Effect |
-|---|---|
-| Move the hand | Moves the cursor, across all your screens |
-| Pinch | Click (two quick pinches: double-click) |
-| Pinch and move | Drag |
-| Close the fist | Grab the window under the cursor, anywhere on it |
-| Fist, move | Drag the window |
-| Fist, quick swipe | Throw the window to the screen on that side. With no screen there: left or right half, or up to fill |
+**2. Install what the Kinect needs:**
 
-**To take back control, move or click the real mouse.** The hand pauses until 1.5 s after you stop. A hand resting on your lap or desk is ignored.
+```sh
+brew install libfreenect python git
+```
 
-## The page
+**3. Download kinect-ui and prepare it:**
 
-- **Depth bar:** the color legend and the near/far range in one. Hover the image to read a distance.
-- **Tilt:** drag, or use ↑ ↓ and 0. **Follow me** tilts the camera to keep your face in view.
-- **Sensitivity:** how easily faces are found and how soon Follow me reacts. In a quick test 7 kept the face better than 10.
-- **Sound:** microphone levels and direction. If it points the wrong way, use *Swap left/right*.
+```sh
+git clone https://github.com/alexiabalionis/kinect-ui.git
+cd kinect-ui
+make setup
+```
 
-## Privacy and security
+**4. Plug in the Kinect** (USB and wall plug) and start:
 
-Video, audio and tracking stay on your Mac. The page and the models are local; only `make setup` and the firmware script use the network. The server listens on 127.0.0.1 and refuses requests that don't come from its own page, but any program running on your Mac can still reach it while it is on.
+```sh
+make run
+```
 
-## Known problems
+**5. Open <http://127.0.0.1:8765> in Chrome.** You should see yourself. 🎉
 
-- Started again right after stopping, the Kinect may not answer at first. The program retries for about 10 seconds; if that fails, run it again.
-- Only one program can use the Kinect at a time.
-- Depth doesn't work closer than about 0.5 m.
-- The microphones often need a restart or two at launch. The server does that by itself.
-- Fullscreen windows can't be grabbed.
+To stop, go back to Terminal and press <kbd>Control</kbd> <kbd>C</kbd>. Next time, you only need `cd kinect-ui` and `make run`.
 
-## How it works
+### Turn on hand control
 
-| File | Role |
-|---|---|
-| `bridge.c` | Reads color, depth and tilt through libfreenect |
-| `mic.c` | Microphone levels and direction. A separate process, because sharing the USB loop with video froze the audio |
-| `server.py` | Runs the others and serves the page (standard library only) |
-| `hand.py` | Hand tracking and gestures. Runs outside the browser, so it works while the page is hidden |
-| `windows.py` | Moves windows through the macOS Accessibility API |
-| `index.html` | The page, including face tracking with MediaPipe |
+1. On your Mac, open **System Settings > Privacy & Security > Accessibility** and switch on **Terminal**.
+2. Stop and start kinect-ui again.
+3. On the page, tick **Control mouse** or press <kbd>M</kbd>, and raise your hand.
 
-`make test` runs the tests. They need neither a Kinect nor a Mac.
+> [!NOTE]
+> That permission lets anything you start from Terminal control your Mac. Switch it off when you're not using hand control.
 
-## Em português
+<details>
+<summary><b>Optional: turn on the microphones</b></summary>
+<br>
 
-Veja pelo Kinect do Xbox 360 no Mac e controle o computador com a mão: mover o cursor, clicar com pinch, arrastar janelas com o punho fechado e jogá-las de uma tela para outra com um swipe. Instale com `brew install libfreenect`, `make setup` e `make run`, e abra http://127.0.0.1:8765. O controle do mouse começa desligado (tecla **M**) e pausa quando você mexe no mouse de verdade. O vídeo e o áudio não saem do seu Mac.
+The Kinect's microphones need a file made by Microsoft that we can't include. This gets it from an official Xbox 360 update:
+
+```sh
+python3 "$(brew --prefix libfreenect)/share/fwfetcher.py"
+mkdir -p ~/.libfreenect && mv audios.bin ~/.libfreenect/
+```
+
+Then stop and start kinect-ui. If the sound line points the wrong way, tick **Swap left/right**.
+
+</details>
+
+## 🛟 Something went wrong?
+
+<details>
+<summary><b>It says the Kinect connection closed</b></summary>
+<br>
+
+Check that both the USB and the wall plug are connected and that no other program is using the Kinect. Then run `make run` again.
+</details>
+
+<details>
+<summary><b>The cursor doesn't follow my hand</b></summary>
+<br>
+
+- Is **Control mouse** ticked? It turns off every time you start.
+- Read the message in the **Hand** panel. It tells you if macOS is blocking it.
+- Tick **Show face and screen areas**. Your hand has to be inside the dashed boxes: each one is a screen.
+- Turn on a light. The Kinect sees badly in the dark.
+</details>
+
+<details>
+<summary><b>The cursor is too fast, or hard to aim</b></summary>
+<br>
+
+Lower **Speed** in the Hand panel. Your hand will travel farther and aim better.
+</details>
+
+<details>
+<summary><b>A window won't move</b></summary>
+<br>
+
+Fullscreen windows can't be grabbed. Leave full screen first.
+</details>
+
+<details>
+<summary><b>The depth picture is black where I am</b></summary>
+<br>
+
+You're too close. The Kinect can't measure anything nearer than about half a meter (20 inches).
+</details>
+
+<details>
+<summary><b>The microphones take a while</b></summary>
+<br>
+
+They often need a couple of tries. kinect-ui keeps trying by itself; give it half a minute.
+</details>
+
+## 🔒 Privacy
+
+- Video and sound **stay on your Mac** and are never saved.
+- The internet is only used to install, and to get the optional microphone file.
+- Other computers and websites can't open the page. Programs already running on your Mac can, while kinect-ui is on.
+
+## 🤓 For the curious
+
+<details>
+<summary><b>How it works</b></summary>
+<br>
+
+```mermaid
+flowchart LR
+  K[Kinect] --> B[bridge.c<br>color, depth, tilt] --> S[server.py]
+  K --> M[mic.c<br>sound level and direction] --> S
+  S <--> P[index.html<br>the page, face tracking]
+  S <--> H[hand.py<br>hand tracking, gestures] --> W[windows.py] --> A[Your Mac's windows]
+  H --> C[Mouse]
+```
+
+- The C programs talk to the Kinect through [libfreenect](https://github.com/OpenKinect/libfreenect). Sound runs in its own process, because sharing the USB loop with video froze it.
+- Faces and hands are found by Google's [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/guide) models, running locally.
+- Hand tracking runs outside the browser, so it keeps working while the page is hidden. The cursor glides at 120 steps per second between the camera's 30 pictures.
+- Windows are moved through the macOS Accessibility API.
+- `make test` runs the tests. They need neither a Kinect nor a Mac.
+</details>
+
+Tried it on another Mac or Kinect? [Tell us how it went](https://github.com/alexiabalionis/kinect-ui/issues). So far it has only been tested on one of each.
+
+## 🇧🇷 Em português
+
+Tem um Kinect de Xbox 360 parado na gaveta? Ligue no Mac e use a mão como mouse:
+
+- **Mão aberta:** move o cursor.
+- **Encostar polegar e indicador:** clica. Mantenha encostados e mova para arrastar.
+- **Fechar o punho:** agarra a janela. Mova para arrastar, abra a mão para soltar.
+- **Punho e um tapa rápido para o lado:** joga a janela para a outra tela.
+
+Para instalar, siga os passos de [Set it up](#-set-it-up): os comandos são os mesmos. Depois abra <http://127.0.0.1:8765> no Chrome e aperte <kbd>M</kbd> para ligar a mão. Quer o mouse de volta? É só mexer nele. O vídeo e o som não saem do seu Mac.
 
 ## License
 
-[Apache 2.0](LICENSE). Third-party parts are listed in [NOTICE](NOTICE).
+Free to use and change under [Apache 2.0](LICENSE). Credits for other people's work are in [NOTICE](NOTICE).
